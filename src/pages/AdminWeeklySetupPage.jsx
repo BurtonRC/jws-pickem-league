@@ -85,7 +85,7 @@ export default function AdminPage() {
           error: configError,
         } = await supabase
           .from("league_game_config")
-          .select("season, week, game_id, drive_by_enabled, drive_by_team, ps_game_of_week, ps_team, spread")
+          .select("season, week, game_id, drive_by_enabled, drive_by_team, ps_game_of_week, ps_team, spread, add_submit_button")
           .eq("season", selectedSeason)
           .eq("week", selectedWeek)
           .in("game_id", gameIds);
@@ -112,6 +112,7 @@ export default function AdminPage() {
           ps_game_of_week: false,
           ps_team: "",
           spread: "",
+          add_submit_button: false,
         };
       });
 
@@ -136,6 +137,11 @@ export default function AdminPage() {
             item.spread !== undefined
               ? String(item.spread)
               : "",
+
+          add_submit_button: Boolean(
+            item.add_submit_button
+          ),
+
         };
       });
 
@@ -363,6 +369,10 @@ const handlePSTeamChange = (gameId, value) => {
                       item.spread
                     )
                   : null,
+
+              add_submit_button: Boolean(
+                item?.add_submit_button
+              ),
             };
           });
 
@@ -551,38 +561,54 @@ const handlePSTeamChange = (gameId, value) => {
 
               <div className="overflow-x-auto">
 
-                <table className="w-full border-collapse">
+                <table className="w-full min-w-[950px] table-fixed border-collapse">
+
+                  <colgroup>
+                    <col style={{ width: "190px" }} />
+                    <col style={{ width: "140px" }} />
+                    <col style={{ width: "170px" }} />
+                    <col style={{ width: "55px" }} />
+                    <col style={{ width: "140px" }} />
+                    <col style={{ width: "65px" }} />
+                    <col style={{ width: "90px" }} />
+                    <col style={{ width: "100px" }} />
+                  </colgroup>
 
                   <thead className="bg-gray-100">
 
                     <tr>
-                      <th className="p-3 text-left">
+                      <th className="p-3">
                         Matchup
                       </th>
 
-                      <th className="p-3 text-left">
+                      <th className="p-3 text-sm text-gray-600 whitespace-nowrap">
                         Day / Time
                       </th>
 
-                      <th className="p-3 text-left">
+                      <th className="p-3">
                         Drive-By
                       </th>
 
-                      <th className="p-3 text-left">
+                      <th className="p-3 text-center">
                         PS Game
                       </th>
 
-                      <th className="p-3 text-left">
+                      <th className="p-3">
                         PS Team
                       </th>
 
-                      <th className="p-3 text-left">
+                      <th className="p-3">
                         Spread
                       </th>
 
-                      <th className="p-3 text-left">
+                      <th className="p-3 text-left whitespace-nowrap">
                         Game ID
                       </th>
+
+                      <th className="p-3 text-left whitespace-nowrap">
+                        Add Submit
+                      </th>
+
                     </tr>
 
                   </thead>
@@ -632,7 +658,7 @@ const handlePSTeamChange = (gameId, value) => {
                           >
 
                             <td className="p-3">
-                              <div className="font-medium">
+                              <div className="font-medium whitespace-normal">
                                 {
                                   game.away_team
                                 }{" "}
@@ -643,7 +669,7 @@ const handlePSTeamChange = (gameId, value) => {
                               </div>
                             </td>
 
-                            <td className="p-3 text-sm text-gray-600">
+                            <td className="p-3 text-sm text-gray-600 min-w-[100px] whitespace-nowrap">
                               {formatDate(
                                 game.date
                               )}
@@ -663,7 +689,7 @@ const handlePSTeamChange = (gameId, value) => {
                                     e.target.value
                                   )
                                 }
-                                className="border rounded px-2 py-1"
+                                className="border rounded px-2 py-1 w-full min-w-0"
                               >
 
                                 <option value="none">
@@ -686,7 +712,7 @@ const handlePSTeamChange = (gameId, value) => {
 
                             </td>
 
-                            <td className="p-3">
+                            <td className="p-3 text-center">
 
                               <input
                                 type="checkbox"
@@ -715,7 +741,7 @@ const handlePSTeamChange = (gameId, value) => {
                                     e.target.value
                                   )
                                 }
-                                className="border rounded px-2 py-1 disabled:bg-gray-100"
+                                className="border rounded px-2 py-1 w-full min-w-0 disabled:bg-gray-100"
                               >
                                 <option value="">
                                   -- Select Team --
@@ -750,7 +776,7 @@ const handlePSTeamChange = (gameId, value) => {
                                     e.target.value
                                   )
                                 }
-                                className="border rounded px-2 py-1 w-24 disabled:bg-gray-100"
+                                className="border rounded px-2 py-1 w-16 disabled:bg-gray-100"
                                 placeholder="-3.5"
                               />
 
@@ -760,6 +786,22 @@ const handlePSTeamChange = (gameId, value) => {
                               {
                                 game.game_id
                               }
+                            </td>
+
+                            <td className="p-3 text-center">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(item.add_submit_button)}
+                                onChange={(e) =>
+                                  updateGameConfig(
+                                    game.game_id,
+                                    {
+                                      add_submit_button: e.target.checked,
+                                    }
+                                  )
+                                }
+                                aria-label={`Add Submit Button after ${game.away_team} at ${game.home_team}`}
+                              />
                             </td>
 
                           </tr>

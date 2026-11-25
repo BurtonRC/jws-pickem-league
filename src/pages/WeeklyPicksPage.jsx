@@ -32,6 +32,8 @@ export default function WeeklyPicksPage() {
 
   // Three submission locks
   const [submittedFirst, setSubmittedFirst] = useState(false);
+    // Track each first-stage group's submission separately
+  const [submittedFirstGroups, setSubmittedFirstGroups] = useState([]);
   const [submittedInternational, setSubmittedInternational] = useState(false);
   const [submittedSecond, setSubmittedSecond] = useState(false);
 
@@ -39,6 +41,7 @@ export default function WeeklyPicksPage() {
   const [timeFirst, setTimeFirst] = useState(null);
   const [timeInternational, setTimeInternational] = useState(null);
   const [timeSecond, setTimeSecond] = useState(null);
+  const [gameCountdowns, setGameCountdowns] = useState({});
 
   // Survivor
   const [survivorPick, setSurvivorPick] = useState("");
@@ -80,6 +83,89 @@ export default function WeeklyPicksPage() {
 
   const isSecondSubmitGame = (game) => {
     return !isFirstSubmitGame(game) && !isInternationalGame(game);
+  };
+
+  const firstSubmitGroups = useMemo(() => {
+  const firstGames = games.filter(isFirstSubmitGame);
+
+  if (firstGames.length === 0) return [];
+
+  const hasCustomGroups = firstGames.some(
+    (game) => game.addSubmitButton
+  );
+
+  // Preserve the existing single-group behaviour.
+  if (!hasCustomGroups) {
+    return [firstGames];
+  }
+
+  const groups = [];
+  let currentGroup = [];
+
+  firstGames.forEach((game) => {
+    currentGroup.push(game);
+
+    if (game.addSubmitButton) {
+      groups.push(currentGroup);
+      currentGroup = [];
+    }
+  });
+
+  // Any remaining games become the final group.
+  if (currentGroup.length > 0) {
+    groups.push(currentGroup);
+  }
+
+    return groups;
+  }, [games]);
+
+  const getFirstSubmitGroupIndex = (gameId) =>
+  firstSubmitGroups.findIndex((group) =>
+    group.some((game) => game.id === gameId)
+  );
+
+  const isLastGameInFirstSubmitGroup = (gameId) => {
+    const groupIndex = getFirstSubmitGroupIndex(gameId);
+
+    if (groupIndex < 0) return false;
+
+    const group = firstSubmitGroups[groupIndex];
+
+    return group[group.length - 1]?.id === gameId;
+  };
+
+  const getNextFirstSubmitGroupIndex = () => {
+    if (submittedFirstGroups.length === 0) {
+      return 0;
+    }
+
+    return submittedFirstGroups.findIndex(
+      (submitted) => !submitted
+    );
+  };
+
+  const canSubmitFirstGroup = (groupIndex) => {
+    return groupIndex === getNextFirstSubmitGroupIndex();
+  };
+
+    const isFirstSubmitGameLocked = (game) => {
+      const groupIndex = getFirstSubmitGroupIndex(game.id);
+      const hasCustomGroups = games.some(
+        (item) => isFirstSubmitGame(item) && item.addSubmitButton
+      );
+
+      if (!hasCustomGroups) {
+        return (
+          submittedFirst ||
+          timeFirst === "Kickoff reached!"
+        );
+      }
+
+      return (
+        (groupIndex >= 0 && submittedFirstGroups[groupIndex]) ||
+        gameCountdowns[game.id] === "Kickoff reached!"
+      );
+    
   };
 
   // Helper: check if a game's kickoff has already passed
@@ -263,7 +349,7 @@ export default function WeeklyPicksPage() {
           await supabase
             .from("league_game_config")
             .select(
-              "game_id, drive_by_enabled, drive_by_team, ps_game_of_week, ps_team, spread"
+              "game_id, drive_by_enabled, drive_by_team, ps_game_of_week, ps_team, spread, add_submit_button"
             )
             .eq("season", season)
             .eq("week", week);
@@ -293,6 +379,7 @@ export default function WeeklyPicksPage() {
               ? [cfg.spread]
               : [],
             psTeam: cfg?.ps_team || "",
+            addSubmitButton: Boolean(cfg?.add_submit_button),
           };
         });
 
@@ -367,7 +454,13 @@ export default function WeeklyPicksPage() {
         return;
       }
 
-      if (!data) return;
+      if (!data) {
+        setSubmittedFirstGroups(
+          firstSubmitGroups.map(() => false)
+        );
+        setSubmittedFirst(false);
+        return;
+      }
 
       // Restore saved selections
       setSelectedTeams(data.picks || {});
@@ -394,11 +487,15 @@ export default function WeeklyPicksPage() {
         isSecondSubmitGame
       );
 
+      const firstGroupCompletion = firstSubmitGroups.map(
+        (group) =>
+          group.length > 0 &&
+          group.every((game) => savedPicks[game.id])
+      );
+
       const firstComplete =
-        firstGames.length > 0 &&
-        firstGames.every(
-          (game) => savedPicks[game.id]
-        );
+        firstGroupCompletion.length > 0 &&
+        firstGroupCompletion.every(Boolean);
 
       const internationalComplete =
         internationalGames.length > 0 &&
@@ -413,6 +510,7 @@ export default function WeeklyPicksPage() {
         );
 
       setSubmittedFirst(firstComplete);
+      setSubmittedFirstGroups(firstGroupCompletion);
 
       setSubmittedInternational(
         internationalGames.length === 0 ||
@@ -427,7 +525,7 @@ export default function WeeklyPicksPage() {
     };
 
     fetchExistingPicks();
-  }, [user, games, activeSeason, activeWeekNumber]);
+  }, [user, games, firstSubmitGroups, activeSeason, activeWeekNumber]);
 
   // Fetch all past survivor picks for this user
   useEffect(() => {
@@ -558,36 +656,76 @@ export default function WeeklyPicksPage() {
       return () =>
         clearInterval(timerId);
     };
+    
+    const cleanupFirst =
+      setupCountdown(
+        firstKickoff,
+        setTimeFirst
+      );
 
-const cleanupFirst =
-  setupCountdown(
-    firstKickoff,
-    setTimeFirst
-  );
+    const cleanupInternational =
+      setupCountdown(
+        internationalKickoff,
+        setTimeInternational
+      );
 
-const cleanupInternational =
-  setupCountdown(
-    internationalKickoff,
-    setTimeInternational
-  );
+    const cleanupSecond =
+      setupCountdown(
+        secondKickoff,
+        setTimeSecond
+      );
 
-const cleanupSecond =
-  setupCountdown(
-    secondKickoff,
-    setTimeSecond
-  );
+      return () => {
+        cleanupFirst();
+        cleanupInternational();
+        cleanupSecond();
+      };
+      }, [
+        firstKickoff,
+        internationalKickoff,
+        secondKickoff,
+      ]);
 
-  return () => {
-    cleanupFirst();
-    cleanupInternational();
-    cleanupSecond();
-  };
-  }, [
-    firstKickoff,
-    internationalKickoff,
-    secondKickoff,
-  ]);
+  useEffect(() => {
+      const updateGameCountdowns = () => {
+        const now = Date.now();
+        const updatedCountdowns = {};
 
+        games
+          .filter(isFirstSubmitGame)
+          .forEach((game) => {
+            const kickoff = new Date(game.kickoffUTC).getTime();
+            const diff = kickoff - now;
+
+            if (!Number.isFinite(kickoff)) {
+              updatedCountdowns[game.id] = "Kickoff time TBD";
+            } else if (diff <= 0) {
+              updatedCountdowns[game.id] = "Kickoff reached!";
+            } else {
+              const hours = Math.floor(
+                diff / (1000 * 60 * 60)
+              );
+              const minutes = Math.floor(
+                (diff % (1000 * 60 * 60)) / (1000 * 60)
+              );
+              const seconds = Math.floor(
+                (diff % (1000 * 60)) / 1000
+              );
+
+              updatedCountdowns[game.id] =
+                `Time until kickoff: ${hours}h ${minutes}m ${seconds}s`;
+            }
+          });
+
+        setGameCountdowns(updatedCountdowns);
+      };
+
+      updateGameCountdowns();
+
+      const timerId = setInterval(updateGameCountdowns, 1000);
+
+      return () => clearInterval(timerId);
+    }, [games]);
 
   // ------------------------------
   // Pick locking
@@ -596,6 +734,29 @@ const cleanupSecond =
   const firstLocked =
   submittedFirst ||
   timeFirst === "Kickoff reached!";
+
+  const isFirstSubmitGroupButtonDisabled = (groupIndex) => {
+  if (groupIndex < 0) return true;
+
+    const hasCustomGroups = games.some(
+      (item) => isFirstSubmitGame(item) && item.addSubmitButton
+    );
+
+    // Preserve the original behaviour for normal weeks.
+    if (!hasCustomGroups) {
+      return firstLocked || !canSubmitFirstGroup(groupIndex);
+    }
+
+    const group = firstSubmitGroups[groupIndex];
+    const finalGame = group?.[group.length - 1];
+
+    return (
+      !canSubmitFirstGroup(groupIndex) ||
+      Boolean(submittedFirstGroups[groupIndex]) ||
+      !finalGame ||
+      gameCountdowns[finalGame.id] === "Kickoff reached!"
+    );
+  };
 
   const internationalLocked =
     submittedInternational ||
@@ -743,11 +904,20 @@ const DBToggle = (
   };
 
 
-  const onSubmitFirst = async () => {
+  const onSubmitFirst = async (groupIndex = 0) => {
+  const currentGroup = firstSubmitGroups[groupIndex] || [];
+  const nextGroupIndex = getNextFirstSubmitGroupIndex();
+
+    if (groupIndex !== nextGroupIndex) {
+      setWarnMessages([
+        `Please submit Game ${nextGroupIndex + 1} before submitting this game.`
+      ]);
+      setWarnOpen(true);
+      return;
+    }
     setWarnMessages([]);
 
-    const missing = games
-      .filter(isFirstSubmitGame)
+    const missing = currentGroup
       .filter(
         (g) => !selectedTeams[g.id]
       );
@@ -760,8 +930,7 @@ const DBToggle = (
       return;
     }
 
-    const missingPointSpread = games
-      .filter(isFirstSubmitGame)
+    const missingPointSpread = currentGroup
       .filter(
         (g) =>
           g.pointSpread?.length > 0 &&
@@ -777,36 +946,61 @@ const DBToggle = (
     }
     
 
-    const submittedGameIds = games
-  .filter(isFirstSubmitGame)
-  .map((g) => g.id);
+        const submittedGameIds = currentGroup.map((g) => g.id);
 
-  const submittedPicks = Object.fromEntries(
-    submittedGameIds
-      .filter((id) => selectedTeams[id])
-      .map((id) => [id, selectedTeams[id]])
-  );
+    const submittedPicks = Object.fromEntries(
+      submittedGameIds
+        .filter((id) => selectedTeams[id])
+        .map((id) => [id, selectedTeams[id]])
+    );
 
-  const submittedDBs = Object.fromEntries(
-    submittedGameIds
-      .filter((id) => DBs[id])
-      .map((id) => [id, DBs[id]])
-  );
+    const submittedDBs = Object.fromEntries(
+      submittedGameIds
+        .filter((id) => DBs[id])
+        .map((id) => [id, DBs[id]])
+    );
 
-  const submittedPointSpreads = Object.fromEntries(
-    submittedGameIds
-      .filter((id) => pointSpreadSelection[id])
-      .map((id) => [id, pointSpreadSelection[id]])
-  );
+    const submittedPointSpreads = Object.fromEntries(
+      submittedGameIds
+        .filter((id) => pointSpreadSelection[id])
+        .map((id) => [id, pointSpreadSelection[id]])
+    );
 
-  const payload = {
-    season: activeSeason,
-    week: activeWeekNumber,
-    picks: submittedPicks,
-    dbs: submittedDBs,
-    point_spreads: submittedPointSpreads,
-    survivor_pick: survivorPick,
-  };
+    // Retrieve existing saved picks before updating the record.
+    const { data: existingData, error: existingError } =
+      await supabase
+        .from("weekly_picks")
+        .select("picks, dbs, point_spreads, survivor_pick")
+        .eq("user_id", user.id)
+        .eq("season", activeSeason)
+        .eq("week", activeWeekNumber)
+        .maybeSingle();
+
+    if (existingError) {
+      console.error("Error retrieving existing picks:", existingError);
+      setWarnMessages(["Unable to save picks."]);
+      setWarnOpen(true);
+      return;
+    }
+
+    const payload = {
+      season: activeSeason,
+      week: activeWeekNumber,
+      picks: {
+        ...(existingData?.picks || {}),
+        ...submittedPicks,
+      },
+      dbs: {
+        ...(existingData?.dbs || {}),
+        ...submittedDBs,
+      },
+      point_spreads: {
+        ...(existingData?.point_spreads || {}),
+        ...submittedPointSpreads,
+      },
+      survivor_pick:
+        survivorPick || existingData?.survivor_pick || null,
+    };
 
     const { error } = await supabase
       .from("weekly_picks")
@@ -820,8 +1014,7 @@ const DBToggle = (
           ...payload,
         },
         {
-          onConflict:
-            "user_id,season,week",
+          onConflict: "user_id,season,week",
         }
       );
 
@@ -837,11 +1030,16 @@ const DBToggle = (
       return;
     }
 
-    setSubmittedFirst(true);
-    setConfirmMsg(
-      "Your first set of picks has been submitted."
-    );
-    setConfirmOpen(true);
+    const updatedGroups = [...submittedFirstGroups];
+      updatedGroups[groupIndex] = true;
+
+      setSubmittedFirstGroups(updatedGroups);
+      setSubmittedFirst(updatedGroups.every(Boolean));
+
+      setConfirmMsg(
+        `Your first set of picks (Game ${groupIndex + 1}) has been submitted.`
+      );
+      setConfirmOpen(true);
   };
 
   const onSubmitInternational = async () => {
@@ -1228,15 +1426,6 @@ const onSubmitSecond = async () => {
 
           <tbody>
             {(() => {
-              const lastFirstIndex =
-                Math.max(
-                  ...games.map(
-                    (g, idx) =>
-                      isFirstSubmitGame(g)
-                        ? idx
-                        : -1
-                  )
-                );
 
               const lastInternationalIndex =
                 Math.max(
@@ -1252,7 +1441,7 @@ const onSubmitSecond = async () => {
                 (game, idx) => {
                   const locked =
                     isFirstSubmitGame(game)
-                      ? firstLocked
+                      ? isFirstSubmitGameLocked(game)
                       : isInternationalGame(game)
                       ? internationalLocked
                       : secondLocked;
@@ -1384,8 +1573,8 @@ const onSubmitSecond = async () => {
                         </td>
                       </tr>
 
-                      {idx ===
-                        lastFirstIndex && (
+                      {isFirstSubmitGame(game) &&
+                        isLastGameInFirstSubmitGroup(game.id) && (
                         <tr>
                           <td
                             colSpan={5}
@@ -1393,26 +1582,29 @@ const onSubmitSecond = async () => {
                           >
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-lg bg-white border p-3">
                               <span className="font-semibold">
-                                {timeFirst ||
-                                  "Kickoff time TBD"}
+                                {gameCountdowns[game.id] || "Kickoff time TBD"}
                               </span>
 
                               <button
-                                onClick={
-                                  onSubmitFirst
+                                onClick={() =>
+                                  onSubmitFirst(
+                                    getFirstSubmitGroupIndex(game.id)
+                                  )
                                 }
-                                disabled={
-                                  firstLocked
-                                }
+                                disabled={isFirstSubmitGroupButtonDisabled(
+                                  getFirstSubmitGroupIndex(game.id)
+                                )}
                                 className={`px-4 py-2 rounded font-semibold text-white transition
                                   ${
-                                    firstLocked
+                                    isFirstSubmitGroupButtonDisabled(
+                                      getFirstSubmitGroupIndex(game.id)
+                                    )
                                       ? "bg-gray-400 cursor-not-allowed"
                                       : "bg-green-500 hover:bg-green-600 active:bg-green-700"
                                   }`}
-                              >
-                                Submit First Game(s)
-                              </button>
+                                >
+                                  {`Submit Game ${getFirstSubmitGroupIndex(game.id) + 1}`}
+                                </button>
                             </div>
                           </td>
                         </tr>
@@ -1564,20 +1756,10 @@ const onSubmitSecond = async () => {
             (game, idx) => {
               const locked =
                 isFirstSubmitGame(game)
-                  ? firstLocked
+                  ? isFirstSubmitGameLocked(game)
                   : isInternationalGame(game)
                   ? internationalLocked
                   : secondLocked;
-
-              const lastFirstIndex =
-              Math.max(
-                ...games.map(
-                  (g, i) =>
-                    isFirstSubmitGame(g)
-                      ? i
-                      : -1
-                )
-              );
 
                 const lastInternationalIndex =
                   Math.max(
@@ -1724,29 +1906,32 @@ const onSubmitSecond = async () => {
                     </select>
                   </div>
 
-                  {idx ===
-                    lastFirstIndex && (
+                  {isFirstSubmitGame(game) &&
+                    isLastGameInFirstSubmitGroup(game.id) && (
                     <div className="bg-white p-3 rounded shadow flex flex-col gap-3">
                       <span className="font-semibold">
-                        {timeFirst ||
-                          "Kickoff time TBD"}
+                        {gameCountdowns[game.id] || "Kickoff time TBD"}
                       </span>
 
                       <button
-                        onClick={
-                          onSubmitFirst
+                        onClick={() =>
+                          onSubmitFirst(
+                            getFirstSubmitGroupIndex(game.id)
+                          )
                         }
-                        disabled={
-                          firstLocked
-                        }
+                        disabled={isFirstSubmitGroupButtonDisabled(
+                          getFirstSubmitGroupIndex(game.id)
+                        )}
                         className={`w-full px-4 py-2 rounded font-semibold text-white transition
                           ${
-                            firstLocked
+                            isFirstSubmitGroupButtonDisabled(
+                              getFirstSubmitGroupIndex(game.id)
+                            )
                               ? "bg-gray-400 cursor-not-allowed"
                               : "bg-green-500 hover:bg-green-600 active:bg-green-700"
                           }`}
                       >
-                        Submit First Game(s)
+                        {`Submit Game ${getFirstSubmitGroupIndex(game.id) + 1}`}
                       </button>
                     </div>
                   )}
