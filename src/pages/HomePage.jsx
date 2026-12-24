@@ -110,7 +110,7 @@ export default function HomePage({ user }) {
               <section className="w-full overflow-hidden rounded-2xl shadow">
                 <Link to="/league-radar" aria-label="Go to League Radar">
                   <img
-                    src="/images/jwpl-hero-stadium-radar.jpg"
+                    src="/images/jwpl-hero-stadium-xmas.jpg"
                     alt="League Radar – View your weekly league statistics"
                     className="block h-auto w-full cursor-pointer"
                   />
