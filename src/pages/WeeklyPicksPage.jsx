@@ -168,15 +168,22 @@ const hasKickoffPassed = (game) => {
 
     // First stage is resolved when every configured group
   // has either been submitted or reached its own deadline.
-  const areFirstStageGroupsResolved = () =>
-    firstSubmitGroups.every((group, index) => {
-      const finalGame = group[group.length - 1];
+  const areFirstStageGroupsResolved = () => {
+  const hasCustomGroups = games.some(
+    (game) => isFirstSubmitGame(game) && game.addSubmitButton
+    );
+
+    return firstSubmitGroups.every((group, index) => {
+      const deadlineGame = hasCustomGroups
+        ? group[0]
+        : group[group.length - 1];
 
       return (
         Boolean(submittedFirstGroups[index]) ||
-        (finalGame && hasKickoffPassed(finalGame))
+        (deadlineGame && hasKickoffPassed(deadlineGame))
       );
     });
+  };
 
 
   const getFirstSubmitGroupIndex = (gameId) =>
@@ -209,6 +216,36 @@ const hasKickoffPassed = (game) => {
     return group[group.length - 1]?.id === gameId;
   };
 
+  const getFirstSubmitGroupCountdown = (gameId) => {
+  const groupIndex = getFirstSubmitGroupIndex(gameId);
+  const group = firstSubmitGroups[groupIndex];
+
+  const hasCustomGroups = games.some(
+    (game) => isFirstSubmitGame(game) && game.addSubmitButton
+  );
+
+  const countdownGame = hasCustomGroups
+    ? group?.[0]
+    : group?.[group.length - 1];
+
+  return gameCountdowns[countdownGame?.id] || "Kickoff time TBD";
+};
+
+const getSecondSubmitGroupCountdown = (gameId) => {
+  const groupIndex = getSecondSubmitGroupIndex(gameId);
+  const group = secondSubmitGroups[groupIndex];
+
+  const hasCustomGroups = games.some(
+    (game) => isSecondSubmitGame(game) && game.addSubmitButton
+  );
+
+  const countdownGame = hasCustomGroups
+    ? group?.[0]
+    : group?.[group.length - 1];
+
+  return gameCountdowns[countdownGame?.id] || "Kickoff time TBD";
+};
+
   const getNextSecondSubmitGroupIndex = () => {
     const hasCustomGroups = games.some(
       (game) =>
@@ -229,49 +266,57 @@ const hasKickoffPassed = (game) => {
         return true;
       }
 
-      const finalGame = group[group.length - 1];
+      const firstGame = group[0];
 
       const kickoffPassed =
-        finalGame &&
-        new Date(finalGame.kickoffUTC).getTime() <= getCurrentTime();
+        firstGame &&
+        hasKickoffPassed(firstGame);
 
       return !kickoffPassed;
     });
   };
 
-  const isSecondSubmitGameLocked = (game) => {
-    const hasCustomGroups = games.some(
+ const isSecondSubmitGameLocked = (game) => {
+  const hasCustomGroups = games.some(
       (item) =>
         isSecondSubmitGame(item) && item.addSubmitButton
     );
 
+    // Normal Sunday games lock individually.
     if (!hasCustomGroups) {
-      return (
-        secondLocked ||
-        hasKickoffPassed(game)
-      );
+      return secondLocked || hasKickoffPassed(game);
     }
 
+    // Custom groups lock together at the first game's kickoff.
     const groupIndex = getSecondSubmitGroupIndex(game.id);
+    const firstGame = secondSubmitGroups[groupIndex]?.[0];
 
     return (
       groupIndex < 0 ||
       Boolean(submittedSecondGroups[groupIndex]) ||
-      gameCountdowns[game.id] === "Kickoff reached!"
+      hasKickoffPassed(firstGame)
     );
   };
 
   const isSecondSubmitGroupButtonDisabled = (groupIndex) => {
     if (groupIndex < 0) return true;
 
+    const hasCustomGroups = games.some(
+      (game) =>
+        isSecondSubmitGame(game) && game.addSubmitButton
+    );
+
     const group = secondSubmitGroups[groupIndex];
-    const finalGame = group?.[group.length - 1];
+
+    const deadlineGame = hasCustomGroups
+      ? group?.[0]
+      : group?.[group.length - 1];
 
     return (
       groupIndex !== getNextSecondSubmitGroupIndex() ||
       Boolean(submittedSecondGroups[groupIndex]) ||
-      !finalGame ||
-      gameCountdowns[finalGame.id] === "Kickoff reached!"
+      !deadlineGame ||
+      hasKickoffPassed(deadlineGame)
     );
   };
 
@@ -294,11 +339,11 @@ const hasKickoffPassed = (game) => {
         return false;
       }
 
-      const finalGame = group[group.length - 1];
+      const firstGame = group[0];
 
       const kickoffPassed =
-        finalGame &&
-        new Date(finalGame.kickoffUTC).getTime() <= getCurrentTime();
+        firstGame &&
+        hasKickoffPassed(firstGame);
 
       return !kickoffPassed;
     });
@@ -309,23 +354,25 @@ const hasKickoffPassed = (game) => {
   };
 
     const isFirstSubmitGameLocked = (game) => {
-      const groupIndex = getFirstSubmitGroupIndex(game.id);
-      const hasCustomGroups = games.some(
-        (item) => isFirstSubmitGame(item) && item.addSubmitButton
-      );
+    const hasCustomGroups = games.some(
+      (item) =>
+        isFirstSubmitGame(item) && item.addSubmitButton
+    );
 
-      if (!hasCustomGroups) {
-        return (
-          submittedFirst ||
-          hasKickoffPassed(game)
-        );
-      }
+    // Normal Thu–Sat games lock individually.
+    if (!hasCustomGroups) {
+      return firstLocked || hasKickoffPassed(game);
+    }
 
-      return (
-        (groupIndex >= 0 && submittedFirstGroups[groupIndex]) ||
-        gameCountdowns[game.id] === "Kickoff reached!"
-      );
-    
+    // Custom groups lock together at the first game's kickoff.
+    const groupIndex = getFirstSubmitGroupIndex(game.id);
+    const firstGame = firstSubmitGroups[groupIndex]?.[0];
+
+    return (
+      groupIndex < 0 ||
+      Boolean(submittedFirstGroups[groupIndex]) ||
+      hasKickoffPassed(firstGame)
+    );
   };
 
   // Helper: check if a game's kickoff has already passed
@@ -657,25 +704,45 @@ const hasKickoffPassed = (game) => {
         isSecondSubmitGame
       );
 
-      const firstGroupCompletion = firstSubmitGroups.map(
-        (group) =>
-          group.length > 0 &&
-          group.every(
-            (game) =>
-              savedPicks[game.id] ||
-              hasKickoffPassed(game)
-          )
+      const hasCustomFirstGroups = games.some(
+        (game) => isFirstSubmitGame(game) && game.addSubmitButton
       );
 
-      const secondGroupCompletion = secondSubmitGroups.map(
-        (group) =>
-          group.length > 0 &&
-          group.every(
-            (game) =>
-              savedPicks[game.id] ||
-              hasKickoffPassed(game)
-          )
+      const hasCustomSecondGroups = games.some(
+        (game) => isSecondSubmitGame(game) && game.addSubmitButton
       );
+
+      const firstGroupCompletion = firstSubmitGroups.map((group) => {
+        if (group.length === 0) return false;
+
+        if (hasCustomFirstGroups) {
+          return (
+            group.every((game) => savedPicks[game.id]) ||
+            hasKickoffPassed(group[0])
+          );
+        }
+
+        return group.every(
+          (game) =>
+            savedPicks[game.id] || hasKickoffPassed(game)
+        );
+      });
+
+      const secondGroupCompletion = secondSubmitGroups.map((group) => {
+        if (group.length === 0) return false;
+
+        if (hasCustomSecondGroups) {
+          return (
+            group.every((game) => savedPicks[game.id]) ||
+            hasKickoffPassed(group[0])
+          );
+        }
+
+        return group.every(
+          (game) =>
+            savedPicks[game.id] || hasKickoffPassed(game)
+        );
+      });
 
       const firstComplete =
         firstGroupCompletion.length > 0 &&
@@ -930,13 +997,13 @@ const hasKickoffPassed = (game) => {
   const firstLocked = submittedFirst;
 
   const isFirstSubmitGroupButtonDisabled = (groupIndex) => {
-  if (groupIndex < 0) return true;
+    if (groupIndex < 0) return true;
 
     const hasCustomGroups = games.some(
       (item) => isFirstSubmitGame(item) && item.addSubmitButton
     );
 
-    // Preserve the original behaviour for normal weeks.
+    // Preserve normal weekly behaviour.
     if (!hasCustomGroups) {
       const group = firstSubmitGroups[groupIndex];
       const finalGame = group?.[group.length - 1];
@@ -949,14 +1016,15 @@ const hasKickoffPassed = (game) => {
       );
     }
 
+    // Custom group deadline is its first game's kickoff.
     const group = firstSubmitGroups[groupIndex];
-    const finalGame = group?.[group.length - 1];
+    const firstGame = group?.[0];
 
     return (
       !canSubmitFirstGroup(groupIndex) ||
       Boolean(submittedFirstGroups[groupIndex]) ||
-      !finalGame ||
-      gameCountdowns[finalGame.id] === "Kickoff reached!"
+      !firstGame ||
+      hasKickoffPassed(firstGame)
     );
   };
 
@@ -964,7 +1032,20 @@ const hasKickoffPassed = (game) => {
     submittedInternational ||
     timeInternational === "Kickoff reached!";
 
-  const secondLocked = submittedSecond;
+  const hasCustomSecondGroups = games.some(
+    (game) => isSecondSubmitGame(game) && game.addSubmitButton
+  );
+
+  const finalSecondGroup =
+    secondSubmitGroups[secondSubmitGroups.length - 1];
+
+  const secondLocked =
+    submittedSecond ||
+    (
+      hasCustomSecondGroups &&
+      finalSecondGroup?.[0] &&
+      hasKickoffPassed(finalSecondGroup[0])
+    );
 
   const firstStageReady = areFirstStageGroupsResolved();
 
@@ -1883,7 +1964,7 @@ const onSubmitSecond = async (groupIndex = secondSubmitGroups.length - 1) => {
                           >
                             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-lg bg-white border p-3">
                               <span className="font-semibold">
-                                {gameCountdowns[game.id] || "Kickoff time TBD"}
+                                {getFirstSubmitGroupCountdown(game.id)}
                               </span>
 
                               <button
@@ -1944,7 +2025,7 @@ const onSubmitSecond = async (groupIndex = secondSubmitGroups.length - 1) => {
                             <td colSpan={5} className="p-3">
                               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-lg bg-white border p-3">
                                 <span className="font-semibold">
-                                  {gameCountdowns[game.id] || "Kickoff time TBD"}
+                                  {getSecondSubmitGroupCountdown(game.id)}
                                 </span>
 
                                 <button
@@ -2059,8 +2140,14 @@ const onSubmitSecond = async (groupIndex = secondSubmitGroups.length - 1) => {
                 >
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-lg bg-white border p-3">
                     <span className="font-semibold">
-                      {timeSecond ||
-                        "Kickoff time TBD"}
+                      {hasCustomSecondGroups
+                        ? (
+                            gameCountdowns[finalSecondGroup?.[0]?.id] ||
+                            "Kickoff time TBD"
+                          )
+                        : (
+                            timeSecond || "Kickoff time TBD"
+                          )}
                     </span>
 
                     <button
@@ -2261,7 +2348,7 @@ const onSubmitSecond = async (groupIndex = secondSubmitGroups.length - 1) => {
                     isLastGameInFirstSubmitGroup(game.id) && (
                     <div className="bg-white p-3 rounded shadow flex flex-col gap-3">
                       <span className="font-semibold">
-                        {gameCountdowns[game.id] || "Kickoff time TBD"}
+                        {getFirstSubmitGroupCountdown(game.id)}
                       </span>
 
                       <button
@@ -2313,7 +2400,7 @@ const onSubmitSecond = async (groupIndex = secondSubmitGroups.length - 1) => {
                       secondSubmitGroups.length - 1 && (
                       <div className="bg-white p-3 rounded shadow flex flex-col gap-3">
                         <span className="font-semibold">
-                          {gameCountdowns[game.id] || "Kickoff time TBD"}
+                          {getSecondSubmitGroupCountdown(game.id)}
                         </span>
 
                         <button
@@ -2415,8 +2502,14 @@ const onSubmitSecond = async (groupIndex = secondSubmitGroups.length - 1) => {
           {games.some(isSecondSubmitGame) && (
             <div className="bg-white p-3 rounded shadow flex flex-col gap-3">
               <span className="font-semibold">
-                {timeSecond ||
-                  "Kickoff time TBD"}
+                {hasCustomSecondGroups
+                  ? (
+                      gameCountdowns[finalSecondGroup?.[0]?.id] ||
+                      "Kickoff time TBD"
+                    )
+                  : (
+                      timeSecond || "Kickoff time TBD"
+                    )}
               </span>
 
               <button
